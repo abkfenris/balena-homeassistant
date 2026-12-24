@@ -123,6 +123,55 @@ Save the file and restart Home Assistant for the changes to take effect.
 
 If you don't need a full balenaSense installation but want to integrate a sensor directly with Home Assistant, follow our guide for [including the sensor block](https://www.balena.io/blog/balenasense-v2-updated-temperature-pressure-and-humidity-monitoring-for-raspberry-pi/#use-a-sensor-attached-to-your-device-running-home-assistant-on-balenaos-span-idsensorspan) in your project.
 
+## Managing this deployment
+
+This repository is the source of truth for the fleet (`abk/home`). Tools and tasks are managed with [mise](https://mise.jdx.dev/); run `mise install` once to get the pinned `balena` CLI, `prek`, `actionlint`, `zizmor`, `hadolint` and `jq`, and `mise tasks` to list every task with its description. CI runs the same tasks, so local and CI behave alike.
+
+### Setup
+
+Your device UUID is not stored in the repository. Create a git-ignored `mise.local.toml` (mise loads it automatically):
+
+```toml
+[env]
+BALENA_DEVICE = "<device uuid>"
+```
+
+Then log in with `balena login`. Tasks that act on the device (`pin`, `track`, `logs`, `ssh`, `os-update`) stop with a message if `BALENA_DEVICE` is not set.
+
+### Tasks
+
+| Task | What it does |
+|---|---|
+| `mise run lint` | Run all prek hooks (yaml/json, actionlint, zizmor, hadolint) |
+| `mise run check` | Validate `docker-compose.yml` (needs Docker) |
+| `mise run build` | Optional local emulated build of the fleet (needs Docker) |
+| `mise run deploy:draft` | Cloud-build a **draft** release tagged `git-sha=<sha>`; devices are unaffected |
+| `mise run deploy:finalize <sha>` | Finalize the draft tagged with that SHA; fails unless exactly one is found |
+| `mise run releases` | List the fleet's releases |
+| `mise run pin <commit>` | Pin the device to a release by its commit hash (the COMMIT column of `mise run releases`, not the ID) |
+| `mise run track` | Make the device follow the fleet's latest release again |
+| `mise run logs [service]` | Stream device logs |
+| `mise run ssh [service]` | Shell on the host OS, or in a service container |
+| `mise run os-update` | Start a balenaOS update (asks for confirmation) |
+
+### Deployment flow
+
+1. Open a pull request. CI runs `lint` and builds a draft release on balenaCloud with `deploy:draft`, tagged with the PR head SHA. Draft releases are ignored by devices that track the latest release.
+2. To test a draft, find its commit in `mise run releases` and run `mise run pin <commit>`. Run `mise run track` to go back to following the fleet.
+3. When a PR is merged into `master`, CI finalizes the matching draft with `deploy:finalize`. Final releases are deployed to every device that is not pinned.
+
+Pin the device while rolling out a multi-step change, so intermediate merges do not deploy a half-finished state.
+
+### Secrets
+
+Nothing secret is stored in this repository or in `docker-compose.yml`.
+
+- `BALENA_TOKEN`: a balena API key, stored as a GitHub Actions secret, used by CI to push and finalize releases.
+- `BALENA_DEVICE`: device UUID, in your local `mise.local.toml`.
+- Service secrets such as `TUNNEL_TOKEN` are balena service variables, set in the dashboard or with `balena env add`.
+
+balena CLI interpolates `${VAR}` in `docker-compose.yml` when pushing, so never reference secrets there (use `$$` for a literal `$`).
+
 ## Other integrations
 
 Because we're running containers on balenaOS, it's easy to [add complementary services](https://www.balena.io/blog/two-projects-one-device-turn-your-raspberry-pi-into-a-multitool/) to your project by simply adding them to your docker-compose file. Below are a few of our favorites that work well with Home Assistant. Note that to add these services, you'll need to clone and edit this repository then use the [balenaCLI](https://github.com/balena-io/balena-cli) to push your updated project to your fleet of devices. 

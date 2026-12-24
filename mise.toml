@@ -1,0 +1,132 @@
+# Tools and tasks for managing this balena deployment. See README "Managing this deployment".
+# CI installs the same pinned tools via jdx/mise-action, so local and CI behave alike.
+# Renovate's mise manager keeps these versions current.
+
+[tools]
+balena = "26.3.5"
+prek = "0.6.2"
+actionlint = "1.7.12"
+zizmor = "1.33.1"
+hadolint = "2.17.0"
+jq = "1.8.2"
+
+[env]
+# Fleet slug; not secret, and needed by CI.
+BALENA_FLEET = "abk/home"
+# BALENA_DEVICE (device UUID) is deliberately NOT here. Put it in mise.local.toml,
+# which mise loads automatically and git ignores:
+#   [env]
+#   BALENA_DEVICE = "<device uuid>"
+
+[tasks.lint]
+description = "Run all prek hooks (yaml/json, actionlint, zizmor, hadolint) on every file"
+run = "prek run --all-files"
+
+[tasks.check]
+description = "Validate docker-compose.yml with docker compose (requires docker)"
+run = "docker compose config --quiet"
+
+[tasks.build]
+description = "Build the fleet locally for its architecture (optional; requires docker)"
+# --emulated uses QEMU so an x86 machine can build the ARM images.
+run = "balena build --fleet \"$BALENA_FLEET\" --emulated"
+
+[tasks."deploy:draft"]
+description = "Cloud-build a DRAFT release tagged with the git SHA (devices are unaffected)"
+# Needs `balena login` first (CI does this). Draft releases are ignored by devices that
+# track the latest release. $GIT_SHA (set by CI to the PR head SHA) wins over HEAD, because
+# on pull_request events HEAD is a synthetic merge commit.
+# No --detached: the command waits for the build and exits non-zero if it fails.
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+sha="${GIT_SHA:-$(git rev-parse HEAD)}"
+echo "Pushing draft release for $sha to $BALENA_FLEET"
+balena push "$BALENA_FLEET" --draft --release-tag git-sha "$sha"
+'''
+
+[tasks."deploy:finalize"]
+description = "Finalize the draft release tagged git-sha=<sha> (this deploys to unpinned devices)"
+usage = '''
+arg "<sha>" help="Full git commit SHA that the draft release was tagged with"
+'''
+# `balena release list --json` includes a release_tag array of {tag_key, value}.
+# Only successful drafts count. Zero or several matches is an error, so we never guess.
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+ids=$(balena release list "$BALENA_FLEET" --json | jq -r --arg sha "$usage_sha" '
+  .[]
+  | select(.is_final == false and .status == "success")
+  | select(any(.release_tag[]?; .tag_key == "git-sha" and .value == $sha))
+  | .id')
+count=$(printf '%s' "$ids" | grep -c . || true)
+if [ "$count" -ne 1 ]; then
+  echo "Expected exactly one draft release tagged git-sha=$usage_sha, found $count" >&2
+  exit 1
+fi
+echo "Finalizing release $ids (git-sha=$usage_sha)"
+balena release finalize "$ids"
+'''
+
+[tasks.releases]
+description = "List the fleet's releases (read-only)"
+run = 'balena release list "$BALENA_FLEET"'
+
+[tasks.pin]
+description = "Pin $BALENA_DEVICE to a release, so fleet releases do not move it"
+usage = '''
+arg "<release>" help="Release COMMIT hash, not the numeric ID (COMMIT column of `mise run releases`)"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${BALENA_DEVICE:?set BALENA_DEVICE in mise.local.toml (see README)}"
+balena device pin "$BALENA_DEVICE" "$usage_release"
+'''
+
+[tasks.track]
+description = "Make $BALENA_DEVICE follow the fleet's latest final release again"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${BALENA_DEVICE:?set BALENA_DEVICE in mise.local.toml (see README)}"
+balena device track-fleet "$BALENA_DEVICE"
+'''
+
+[tasks.logs]
+description = "Stream logs from $BALENA_DEVICE, optionally for one service"
+usage = '''
+arg "[service]" help="Service name, e.g. homeassistant. Default: all services"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${BALENA_DEVICE:?set BALENA_DEVICE in mise.local.toml (see README)}"
+if [ -n "${usage_service:-}" ]; then
+  balena device logs "$BALENA_DEVICE" --tail --service "$usage_service"
+else
+  balena device logs "$BALENA_DEVICE" --tail
+fi
+'''
+
+[tasks.ssh]
+description = "Open a shell on $BALENA_DEVICE (host OS, or a service container)"
+usage = '''
+arg "[service]" help="Service name, e.g. homeassistant. Default: the host OS"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${BALENA_DEVICE:?set BALENA_DEVICE in mise.local.toml (see README)}"
+balena device ssh "$BALENA_DEVICE" ${usage_service:-}
+'''
+
+[tasks.os-update]
+description = "Start a balenaOS update on $BALENA_DEVICE (asks for confirmation)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+: "${BALENA_DEVICE:?set BALENA_DEVICE in mise.local.toml (see README)}"
+balena device os-update "$BALENA_DEVICE"
+'''
