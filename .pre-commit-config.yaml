@@ -20,5 +20,3 @@ repos:
     rev: 705243a7125060530cad1a88f8b04c39934a8345  # frozen: v2.17.0
     hooks:
       - id: hadolint
-        # TEMPORARY: unpinned FROM lines; removed when images are pinned
-        args: [--ignore, DL3006]
