@@ -1,0 +1,63 @@
+name: balena
+
+# No branch filter on purpose: every PR in a stack gets its own draft build.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions: {}
+
+concurrency:
+  group: balena-${{ github.event.pull_request.number }}
+  # A closing event must queue behind a running draft build, not cancel it,
+  # otherwise finalize would find no draft release.
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
+
+jobs:
+  draft:
+    name: draft
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Build exactly the commit the release is tagged with, not the synthetic merge.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      - name: Log in to balenaCloud
+        run: balena login --token "$BALENA_TOKEN"
+        env:
+          BALENA_TOKEN: ${{ secrets.BALENA_TOKEN }}
+      - name: Build draft release
+        run: mise run deploy:draft
+        env:
+          # The PR head commit, not the synthetic merge commit that HEAD points at.
+          GIT_SHA: ${{ github.event.pull_request.head.sha }}
+
+  finalize:
+    name: finalize
+    if: >-
+      github.event.action == 'closed'
+      && github.event.pull_request.merged == true
+      && github.event.pull_request.base.ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      - name: Log in to balenaCloud
+        run: balena login --token "$BALENA_TOKEN"
+        env:
+          BALENA_TOKEN: ${{ secrets.BALENA_TOKEN }}
+      - name: Finalize the draft built from this PR
+        run: mise run deploy:finalize "$GIT_SHA"
+        env:
+          GIT_SHA: ${{ github.event.pull_request.head.sha }}
