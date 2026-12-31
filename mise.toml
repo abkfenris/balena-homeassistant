@@ -32,41 +32,75 @@ description = "Build the fleet locally for its architecture (optional; requires 
 run = "balena build --fleet \"$BALENA_FLEET\" --emulated"
 
 [tasks."deploy:draft"]
-description = "Cloud-build a DRAFT release tagged with the git SHA (devices are unaffected)"
+description = "Cloud-build a DRAFT release tagged with the git SHA and tree (devices are unaffected)"
 # Needs `balena login` first (CI does this). Draft releases are ignored by devices that
 # track the latest release. $GIT_SHA (set by CI to the PR head SHA) wins over HEAD, because
 # on pull_request events HEAD is a synthetic merge commit.
+# The git-tree tag is what deploy:finalize matches on, so a draft can be finalized after a
+# merge that rewrote commit SHAs but kept the content.
 # No --detached: the command waits for the build and exits non-zero if it fails.
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 sha="${GIT_SHA:-$(git rev-parse HEAD)}"
-echo "Pushing draft release for $sha to $BALENA_FLEET"
-balena push "$BALENA_FLEET" --draft --release-tag git-sha "$sha"
+tree=$(git rev-parse "$sha^{tree}")
+echo "Pushing draft release for $sha (tree $tree) to $BALENA_FLEET"
+balena push "$BALENA_FLEET" --draft --release-tag git-sha "$sha" git-tree "$tree"
 '''
 
 [tasks."deploy:finalize"]
-description = "Finalize the draft release tagged git-sha=<sha> (this deploys to unpinned devices)"
+description = "Finalize the draft release whose git-tree matches <ref>'s tree (deploys to unpinned devices)"
 usage = '''
-arg "<sha>" help="Full git commit SHA that the draft release was tagged with"
+arg "[ref]" help="Git ref whose tree identifies the release" default="HEAD"
+flag "--build-if-missing" help="If no draft matches, build a final release directly"
+flag "--dry-run" help="Print what would happen without finalizing or building"
 '''
+# Matches on the git tree, not the commit SHA: merging a stack of PRs or squash merging
+# gives master new commit SHAs but the same tree as the PR head that was drafted.
 # `balena release list --json` includes a release_tag array of {tag_key, value}.
-# Only successful drafts count. Zero or several matches is an error, so we never guess.
+# Invalidated releases (`balena release invalidate`) never count, as final or draft.
+# Idempotent: if the newest final release already has this tree, do nothing. Several matching drafts
+# have identical content, so the newest one is finalized.
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-ids=$(balena release list "$BALENA_FLEET" --json | jq -r --arg sha "$usage_sha" '
-  .[]
-  | select(.is_final == false and .status == "success")
-  | select(any(.release_tag[]?; .tag_key == "git-sha" and .value == $sha))
-  | .id')
-count=$(printf '%s' "$ids" | grep -c . || true)
-if [ "$count" -ne 1 ]; then
-  echo "Expected exactly one draft release tagged git-sha=$usage_sha, found $count" >&2
+ref="${usage_ref:-HEAD}"
+tree=$(git rev-parse "$ref^{tree}")
+sha=$(git rev-parse "$ref")
+dry="${usage_dry_run:-false}"
+releases=$(balena release list "$BALENA_FLEET" --json)
+matching='select(any(.release_tag[]?; .tag_key == "git-tree" and .value == $tree))'
+
+# Only a no-op when the NEWEST valid final release already has this tree. After a revert,
+# an older final release may match, but the fleet tracks the newest one, so fall through
+# and finalize/build a new release instead.
+newest=$(printf '%s' "$releases" | jq -c '[.[] | select(.is_final == true and .status == "success" and .is_invalidated != true)] | sort_by(.created_at, .id) | last // empty')
+if [ -n "$newest" ] && printf '%s' "$newest" | jq -e --arg tree "$tree" "$matching" >/dev/null; then
+  echo "Newest final release $(printf '%s' "$newest" | jq -r .id) already has git-tree=$tree; nothing to do"
+  exit 0
+fi
+
+draft=$(printf '%s' "$releases" | jq -r --arg tree "$tree" "[.[] | select(.is_final == false and .status == \"success\" and .is_invalidated != true) | $matching] | sort_by(.created_at, .id) | last | .id // empty")
+if [ -n "$draft" ]; then
+  if [ "$dry" = "true" ]; then
+    echo "[dry-run] would finalize draft release $draft (git-tree=$tree)"
+  else
+    echo "Finalizing draft release $draft (git-tree=$tree)"
+    balena release finalize "$draft"
+  fi
+  exit 0
+fi
+
+if [ "${usage_build_if_missing:-false}" != "true" ]; then
+  echo "No draft release with git-tree=$tree (ref $ref); pass --build-if-missing to build one" >&2
   exit 1
 fi
-echo "Finalizing release $ids (git-sha=$usage_sha)"
-balena release finalize "$ids"
+if [ "$dry" = "true" ]; then
+  echo "[dry-run] no draft for git-tree=$tree; would build a final release for $sha"
+  exit 0
+fi
+echo "No draft for git-tree=$tree; building a final release for $sha"
+balena push "$BALENA_FLEET" --release-tag git-sha "$sha" git-tree "$tree"
 '''
 
 [tasks.releases]

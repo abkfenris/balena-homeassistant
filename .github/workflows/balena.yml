@@ -1,22 +1,30 @@
 name: balena
 
-# No branch filter on purpose: every PR in a stack gets its own draft build.
+# Drafts: every PR in a stack gets its own draft build (no branch filter), tagged with
+# the PR head's git SHA and git tree.
+# Finalize: runs on push to master, not on PR close. Merging a GitButler stack merges the
+# upper PRs into a lower branch, so their base is not master and a PR-closed trigger would
+# miss them. Squash and stack merges also change commit SHAs but not the tree, so the
+# draft is matched by git tree rather than SHA. If no draft exists, one is built.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [master]
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: balena-${{ github.event.pull_request.number }}
-  # A closing event must queue behind a running draft build, not cancel it,
-  # otherwise finalize would find no draft release.
-  cancel-in-progress: ${{ github.event.action != 'closed' }}
+  # PR runs: one group per PR, newer pushes cancel older draft builds.
+  # master/manual runs: one shared group, queued in order (never cancelled).
+  group: ${{ github.event_name == 'pull_request' && format('balena-pr-{0}', github.event.pull_request.number) || 'balena-finalize-master' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   draft:
     name: draft
-    if: github.event.action != 'closed'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -40,24 +48,20 @@ jobs:
 
   finalize:
     name: finalize
-    if: >-
-      github.event.action == 'closed'
-      && github.event.pull_request.merged == true
-      && github.event.pull_request.base.ref == 'master'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
       - name: Log in to balenaCloud
         run: balena login --token "$BALENA_TOKEN"
         env:
           BALENA_TOKEN: ${{ secrets.BALENA_TOKEN }}
-      - name: Finalize the draft built from this PR
-        run: mise run deploy:finalize "$GIT_SHA"
-        env:
-          GIT_SHA: ${{ github.event.pull_request.head.sha }}
+      - name: Finalize the release matching this tree (build it if no draft exists)
+        run: mise run deploy:finalize --build-if-missing
