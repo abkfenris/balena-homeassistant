@@ -18,12 +18,8 @@ services:
     restart: always
     volumes:
       - mosquitto:/mosquitto/data
-  hass-configurator:
-    image: "causticlab/hass-configurator-docker:latest"
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command: tunnel run
     restart: always
-    ports:
-      - "3218:3218"
-    volumes:
-      - 'config:/hass-config'
-    environment:
-      - HC_BASEPATH=/hass-config
+    # TUNNEL_TOKEN is a balena service variable; never put it in this file.
