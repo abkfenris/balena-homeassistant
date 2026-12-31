@@ -140,8 +140,8 @@ Then log in with `balena login`. Tasks that act on the device (`pin`, `track`, `
 | `mise run lint` | Run all prek hooks (yaml/json, actionlint, zizmor, hadolint) |
 | `mise run check` | Validate `docker-compose.yml` (needs Docker) |
 | `mise run build` | Optional local emulated build of the fleet (needs Docker) |
-| `mise run deploy:draft` | Cloud-build a **draft** release tagged `git-sha=<sha>`; devices are unaffected |
-| `mise run deploy:finalize <sha>` | Finalize the draft tagged with that SHA; fails unless exactly one is found |
+| `mise run deploy:draft` | Cloud-build a **draft** release tagged `git-sha` and `git-tree`; devices are unaffected |
+| `mise run deploy:finalize [ref] [--build-if-missing] [--dry-run]` | Finalize the newest draft whose `git-tree` matches `ref`'s tree (default `HEAD`). Does nothing if a final release for that tree exists; with `--build-if-missing` builds a final release when no draft matches, otherwise fails. Ignores invalidated releases. `--dry-run` only prints the plan |
 | `mise run releases` | List the fleet's releases |
 | `mise run pin <commit>` | Pin the device to a release by its commit hash (the COMMIT column of `mise run releases`, not the ID) |
 | `mise run track` | Make the device follow the fleet's latest release again |
@@ -151,9 +151,10 @@ Then log in with `balena login`. Tasks that act on the device (`pin`, `track`, `
 
 ### Deployment flow
 
-1. Open a pull request. CI runs `lint` and builds a draft release on balenaCloud with `deploy:draft`, tagged with the PR head SHA. Draft releases are ignored by devices that track the latest release.
+1. Open a pull request (stacked PRs included). CI runs `lint` and builds a draft release on balenaCloud with `deploy:draft`, tagged with the PR head's `git-sha` and `git-tree`. Draft releases are ignored by devices that track the latest release.
 2. To test a draft, find its commit in `mise run releases` and run `mise run pin <commit>`. Run `mise run track` to go back to following the fleet.
-3. When a PR is merged into `master`, CI finalizes the matching draft with `deploy:finalize`. Final releases are deployed to every device that is not pinned.
+3. When `master` receives a push, CI runs `deploy:finalize --build-if-missing`. It finalizes the draft whose git tree equals master's tree, or builds a final release if there is none. Matching on the tree rather than the commit SHA keeps this working when a stack merge or squash merge rewrites SHAs but not content. Final releases are deployed to every device that is not pinned.
+4. To finalize by hand, run the `balena` workflow from the Actions tab (`workflow_dispatch`) on `master`, or run `mise run deploy:finalize origin/master --build-if-missing` locally (add `--dry-run` to preview).
 
 Pin the device while rolling out a multi-step change, so intermediate merges do not deploy a half-finished state.
 
