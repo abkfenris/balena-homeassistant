@@ -3,7 +3,7 @@
 # Renovate's mise manager keeps these versions current.
 
 [tools]
-balena = "26.3.5"
+balena = "26.3.7"
 prek = "0.6.2"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
