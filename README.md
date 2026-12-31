@@ -4,7 +4,7 @@ Home Assistant on balena! Why?
 - Headless deploy process - no hunting for your device
 - Run on a minimal OS optimized for containers
 - Device dashboard and SSH access via balenaCloud
-- Easy to run additional containers/services alongside Home Assistant 
+- Easy to run additional containers/services alongside Home Assistant
 
 [Home Assistant](https://www.home-assistant.io/) is a popular open source home automation system that is often run from low-cost devices like a Raspberry Pi. This project provides a bare-minimum install using balena, along with some examples of how to extend your installation and integrate with other projects such as [balenaSense](https://github.com/balenalabs/balena-sense)
 
@@ -43,7 +43,7 @@ A text editor called Hass-Configurator is available locally on port 3218. (To ac
 
 You can [enable MQTT](https://www.home-assistant.io/integrations/mqtt/) in Home Assistant from the Configuration > Devices & Services > Add Integration button (for "broker" enter `mqtt`) or by adding the following lines to configuration.yaml:
 ```
-mqtt:  
+mqtt:
   broker: mqtt
 ```
 (note that there must be two spaces before the word broker.) Here we are telling Home Assistant to enable MQTT, and providing the hostname of our local MQTT broker container (you could also provide the IP address of the local container or the IP address of any other reachable broker you might want to use.) Any time you change the configuration, you should go back to Home Assistant and use its configuration checker to make sure your changes do not contain any errors. If there are no errors, restart Home Assistant for your changes to take effect.
@@ -71,7 +71,7 @@ To control devices using Z-Wave you'll need a compatible gateway device, as well
     volumes:
       - zjs:/cache
     ports:
-      - '3000:3000' 
+      - '3000:3000'
 ```
 
 You'll also need to add `zjs:` to the volumes section of the file to use the above example. (More information about this container setup can be found [here](https://hub.docker.com/r/kpine/zwave-js-server).) Note that you will need to generate a random `S0_LEGACY_KEY` and possibly other keys as well - see the linked container documentation. For the `USB_PATH:` you will need to know the device name for your Z-Wave gateway hardware. `/dev/ttyACM0` is a typical value, but you can ssh into the HostOS and run `ls /dev` to see a list of devices. You may need to compare the list with the gateway plugged in and not plugged in to determine the name.
@@ -89,9 +89,9 @@ You can follow the [balenaSense tutorial](https://www.balena.io/blog/balenasense
 
 The balenaSense tutorial also has a section about [Home Assistant integration](https://www.balena.io/blog/balenasense-v2-updated-temperature-pressure-and-humidity-monitoring-for-raspberry-pi/#integration-with-home-assistant-span-idhome-assistantspan). To summarize:
 
-Using the balenaCloud dashboard, add an `MQTT_ADDRESS` device variable to your balenaSense project's "sensor" service with a value of your Home Assistant device's IP address. Make sure MQTT is enabled as described above. 
+Using the balenaCloud dashboard, add an `MQTT_ADDRESS` device variable to your balenaSense project's "sensor" service with a value of your Home Assistant device's IP address. Make sure MQTT is enabled as described above.
 
-Before we can actually see the sensors in Home Assistant, we need to add them to the configuration.yaml file in the "sensor" section. The sensor values from balenaSense will have the MQTT topic of `sensors` and each value will have a separate name, depending on the type of sensor. For instance, the sensor value names for a bme680 would be: temperature, pressure, humidity and resistance.  To get the names of all your available sensor values, look at the names above the values in your balenaSense dashboard. 
+Before we can actually see the sensors in Home Assistant, we need to add them to the configuration.yaml file in the "sensor" section. The sensor values from balenaSense will have the MQTT topic of `sensors` and each value will have a separate name, depending on the type of sensor. For instance, the sensor value names for a bme680 would be: temperature, pressure, humidity and resistance.  To get the names of all your available sensor values, look at the names above the values in your balenaSense dashboard.
 
 Using the HASS Configurator, open the configuration.yaml file and add the sensors under the `sensor:` section. (If that section does not exist, you can add it.) We'll use the Home Assistant mqtt sensor platform and a json value_template syntax as shown in the following example for a bme 680:
 
@@ -118,7 +118,7 @@ sensor:
     name: "sense_pressure"
     unit_of_measurement: "mbar"
 ```
-    
+
 Save the file and restart Home Assistant for the changes to take effect.
 
 If you don't need a full balenaSense installation but want to integrate a sensor directly with Home Assistant, follow our guide for [including the sensor block](https://www.balena.io/blog/balenasense-v2-updated-temperature-pressure-and-humidity-monitoring-for-raspberry-pi/#use-a-sensor-attached-to-your-device-running-home-assistant-on-balenaos-span-idsensorspan) in your project.
@@ -174,11 +174,11 @@ balena CLI interpolates `${VAR}` in `docker-compose.yml` when pushing, so never 
 
 ## Other integrations
 
-Because we're running containers on balenaOS, it's easy to [add complementary services](https://www.balena.io/blog/two-projects-one-device-turn-your-raspberry-pi-into-a-multitool/) to your project by simply adding them to your docker-compose file. Below are a few of our favorites that work well with Home Assistant. Note that to add these services, you'll need to clone and edit this repository then use the [balenaCLI](https://github.com/balena-io/balena-cli) to push your updated project to your fleet of devices. 
+Because we're running containers on balenaOS, it's easy to [add complementary services](https://www.balena.io/blog/two-projects-one-device-turn-your-raspberry-pi-into-a-multitool/) to your project by simply adding them to your docker-compose file. Below are a few of our favorites that work well with Home Assistant. Note that to add these services, you'll need to clone and edit this repository then use the [balenaCLI](https://github.com/balena-io/balena-cli) to push your updated project to your fleet of devices.
 
 ### Frigate
 Frigate is a full featured NVR (Network Video Recorder) that integrates nicely with Home Assistant. Check out [this repository](https://github.com/klutchell/balena-frigate) for an example of Frigate running on balena. You could merge the services of that project's docker-compose (except MQTT because we already included it) with this project, as well as copy over the folders and files.
- 
+
 ### AppDaemon/HADashboard
 [AppDaemon](https://appdaemon.readthedocs.io/en/latest/index.html) is an environment for creating Python automations for Home Assistant, but it also includes [HADashboard](https://appdaemon.readthedocs.io/en/latest/DASHBOARD_INSTALL.html) - a beautiful dashboard for Home Assistant that is intended to be displayed on a wall mounted monitor. (HADashboard does not require any Python programming!) To include this functionality, simply add the following to your docker-compose. You can access your dashboards on port 5050 (for instance http://192.168.1.120:5050 - but substitute the local IP address of your Home Assistant)
 
@@ -232,7 +232,7 @@ You'll need to substitute the IP address of your device, and create a "Long-Live
       - grafana:/var/lib/grafana
     ports:
         - 3010:3000/tcp
-```       
+```
 
 You'll also need to add these lines to the "volumes:" section:
 ```
@@ -300,7 +300,7 @@ services:
     volumes:
       - grafana:/var/lib/grafana
     ports:
-        - 3010:3000/tcp    
+        - 3010:3000/tcp
   zjs:
     container_name: zjs
     image: kpine/zwave-js-server:latest
@@ -312,7 +312,7 @@ services:
     volumes:
       - zjs:/cache
     ports:
-      - '3000:3000' 
+      - '3000:3000'
 ```
 
 ### Get it going and let us know what you think
