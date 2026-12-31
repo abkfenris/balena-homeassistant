@@ -6,8 +6,10 @@ volumes:
 services:
   homeassistant:
     build: homeassistant
-    ports:
-      - 80:8123
+    # Host networking so HomeKit Bridge (and other zeroconf/mDNS integrations) can
+    # advertise on the LAN and accept connections on their own ports (HomeKit: 21063).
+    # HA listens on the host's :8123; `ports:` does not apply in host mode.
+    network_mode: host
     privileged: true
     volumes:
       - 'config:/config'
@@ -22,6 +24,8 @@ services:
   tunnel:
     image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     command: tunnel run
+    # Host networking so it reaches Home Assistant at http://127.0.0.1:8123.
+    network_mode: host
     restart: always
     # TUNNEL_TOKEN is a balena service variable; never put it in this file.
   tailscale:

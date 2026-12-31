@@ -32,7 +32,7 @@ Running this project is as simple as deploying it to a balenaCloud application, 
 We recommend this button as the de-facto method for deploying new apps on balenaCloud, especially if you are just getting started or want to test out the project. However, if you want to modify the docker-compose or tinker with the code, you'll need to clone this repo and use the [balenaCLI](https://github.com/balena-io/balena-cli) to push to your devices. This can be done later if you initially deploy using the button above. [Read more](https://www.balena.io/docs/learn/deploy/deployment/).
 
 ### First login
-To access your new Home Assistant instance, browse to the IP address of your device. You can find the device's IP address in your balenaCloud dashboard. Go through the Home Assistant setup process and establish a username and password.
+To access your new Home Assistant instance, browse to port 8123 on your device's IP address (`http://<device-ip>:8123`). You can find the device's IP address in your balenaCloud dashboard. Go through the Home Assistant setup process and establish a username and password.
 
 ## File Locations
 
@@ -41,12 +41,12 @@ Our project's docker-compose file creates a persistent volume on your disk/SD ca
 ## Configuring Home Assistant
 The Home Assistant configuration file `configuration.yaml` lives in the `/config` volume. Edit it with `mise run ssh homeassistant` (see [Managing this deployment](#managing-this-deployment)).
 
-You can [enable MQTT](https://www.home-assistant.io/integrations/mqtt/) in Home Assistant from the Configuration > Devices & Services > Add Integration button (for "broker" enter `mqtt`) or by adding the following lines to configuration.yaml:
+You can [enable MQTT](https://www.home-assistant.io/integrations/mqtt/) in Home Assistant from the Configuration > Devices & Services > Add Integration button (for "broker" enter `127.0.0.1`) or by adding the following lines to configuration.yaml:
 ```
 mqtt:
-  broker: mqtt
+  broker: 127.0.0.1
 ```
-(note that there must be two spaces before the word broker.) Here we are telling Home Assistant to enable MQTT, and providing the hostname of our local MQTT broker container (you could also provide the IP address of the local container or the IP address of any other reachable broker you might want to use.) Any time you change the configuration, you should go back to Home Assistant and use its configuration checker to make sure your changes do not contain any errors. If there are no errors, restart Home Assistant for your changes to take effect.
+(note that there must be two spaces before the word broker.) Here we are telling Home Assistant to enable MQTT, and providing the address of our local MQTT broker. Home Assistant runs on the host network, so it cannot resolve the `mqtt` container name; it reaches the broker through port 1883, which the `mqtt` service publishes on the host (you could also provide the IP address of the local container or the IP address of any other reachable broker you might want to use.) Any time you change the configuration, you should go back to Home Assistant and use its configuration checker to make sure your changes do not contain any errors. If there are no errors, restart Home Assistant for your changes to take effect.
 
 ## Remote access
 
@@ -64,11 +64,11 @@ One-time setup:
 
 ### Cloudflare Tunnel behind Cloudflare Access
 
-The `tunnel` service runs `cloudflared`. Its token is the `TUNNEL_TOKEN` balena service variable. In Cloudflare, point the tunnel's public hostname at `http://homeassistant:8123`, and protect that hostname with a Cloudflare Access application (SSO). Without an Access policy the tunnel exposes Home Assistant to the whole internet, so confirm that the hostname shows the Access login before relying on it.
+The `tunnel` service runs `cloudflared` on the host network. Its token is the `TUNNEL_TOKEN` balena service variable. In Cloudflare, point the tunnel's public hostname at `http://127.0.0.1:8123`, and protect that hostname with a Cloudflare Access application (SSO). Without an Access policy the tunnel exposes Home Assistant to the whole internet, so confirm that the hostname shows the Access login before relying on it.
 
 ### Home Assistant proxy settings
 
-Home Assistant rejects proxied requests unless it trusts the proxies. Add this to `configuration.yaml` (edit it with `mise run ssh homeassistant`) and restart Home Assistant. It covers Tailscale (which reaches Home Assistant from the host) and cloudflared (on the container network):
+Home Assistant rejects proxied requests unless it trusts the proxies. Add this to `configuration.yaml` (edit it with `mise run ssh homeassistant`) and restart Home Assistant. Tailscale and cloudflared both run on the host network, so they reach Home Assistant from `127.0.0.1`. The `172.16.0.0/12` entry is only needed if a proxy on the container network is added later:
 
 This needs to be configured via the web ui rather than in `configuration.yaml` now, but here is the yaml config for reference.
 
@@ -79,6 +79,10 @@ http:
     - 127.0.0.1
     - 172.16.0.0/12
 ```
+
+## HomeKit Bridge
+
+The `homeassistant` service uses host networking so the [HomeKit Bridge](https://www.home-assistant.io/integrations/homekit/) integration can advertise itself over mDNS and accept connections on its port (21063 by default). On the container network, pairing fails with "Accessory not found". Pair from an iPhone on the same LAN/VLAN as the device (Wi-Fi, not cellular or Tailscale). If a bridge was created while Home Assistant was still on the container network, delete it and add it again.
 
 ## Home automation with Zigbee and Z-Wave
 To unleash the full power of Home Assistant, you can add the ability to control and automate lights, locks, sensors etc... by adding radio-controlled equipment to your installation. Two of the popular protocols for radio-controlled devices are Zigbee and [Z-Wave](https://www.z-wave.com/). These are not compatible systems, so it's best to choose one and stick with it.
@@ -287,8 +291,7 @@ volumes:
 services:
   homeassistant:
     build: homeassistant
-    ports:
-      - 80:8123
+    network_mode: host
     privileged: true
     volumes:
       - 'config:/config'
