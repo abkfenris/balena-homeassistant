@@ -2,6 +2,7 @@ version: '2'
 volumes:
     config:
     mosquitto:
+    tailscale:
 services:
   homeassistant:
     build: homeassistant
@@ -23,3 +24,20 @@ services:
     command: tunnel run
     restart: always
     # TUNNEL_TOKEN is a balena service variable; never put it in this file.
+  tailscale:
+    build: tailscale
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - tailscale:/var/lib/tailscale
+    environment:
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_HOSTNAME=homeassistant
+      - TS_SERVE_CONFIG=/config/serve.json
+    # TS_AUTHKEY is a balena service variable; never put it in this file.
+    restart: always

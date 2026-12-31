@@ -48,6 +48,38 @@ mqtt:
 ```
 (note that there must be two spaces before the word broker.) Here we are telling Home Assistant to enable MQTT, and providing the hostname of our local MQTT broker container (you could also provide the IP address of the local container or the IP address of any other reachable broker you might want to use.) Any time you change the configuration, you should go back to Home Assistant and use its configuration checker to make sure your changes do not contain any errors. If there are no errors, restart Home Assistant for your changes to take effect.
 
+## Remote access
+
+Two routes are set up, and neither needs a port opened on your router.
+
+### Tailscale (recommended)
+
+The `tailscale` service joins your tailnet as `homeassistant` and publishes Home Assistant over HTTPS with `tailscale serve` (see `tailscale/serve.json`), so it is reachable at `https://homeassistant.<your-tailnet>.ts.net` from your devices and from the Home Assistant app.
+
+One-time setup:
+
+1. In the Tailscale admin console, enable MagicDNS and HTTPS certificates.
+2. Create a non-ephemeral, pre-approved auth key tagged `tag:homeassistant`, and set it as the `TS_AUTHKEY` balena service variable for the `tailscale` service. balena only accepts a service variable once a release containing that service has been built (a draft counts), so set it after the first build and before the device runs that release. Never put it in `docker-compose.yml`.
+3. Add an ACL that limits `tag:homeassistant:443` to your user, and disable key expiry on the node.
+
+### Cloudflare Tunnel behind Cloudflare Access
+
+The `tunnel` service runs `cloudflared`. Its token is the `TUNNEL_TOKEN` balena service variable. In Cloudflare, point the tunnel's public hostname at `http://homeassistant:8123`, and protect that hostname with a Cloudflare Access application (SSO). Without an Access policy the tunnel exposes Home Assistant to the whole internet, so confirm that the hostname shows the Access login before relying on it.
+
+### Home Assistant proxy settings
+
+Home Assistant rejects proxied requests unless it trusts the proxies. Add this to `configuration.yaml` (edit it with `mise run ssh homeassistant`) and restart Home Assistant. It covers Tailscale (which reaches Home Assistant from the host) and cloudflared (on the container network):
+
+This needs to be configured via the web ui rather than in `configuration.yaml` now, but here is the yaml config for reference.
+
+```yaml
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 127.0.0.1
+    - 172.16.0.0/12
+```
+
 ## Home automation with Zigbee and Z-Wave
 To unleash the full power of Home Assistant, you can add the ability to control and automate lights, locks, sensors etc... by adding radio-controlled equipment to your installation. Two of the popular protocols for radio-controlled devices are Zigbee and [Z-Wave](https://www.z-wave.com/). These are not compatible systems, so it's best to choose one and stick with it.
 
